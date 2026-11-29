@@ -391,6 +391,55 @@ func TestPatchAuthFileFields_RejectsInvalidWeights(t *testing.T) {
 	}
 }
 
+func TestPatchAuthFileFields_ModelPrioritySyncsRuntime(t *testing.T) {
+	store := &memoryAuthStore{}
+	manager := coreauth.NewManager(store, nil, nil)
+	record := &coreauth.Auth{ID: "auth.json", FileName: "auth.json", Provider: "claude", Metadata: map[string]any{"type": "claude"}}
+	if _, errRegister := manager.Register(context.Background(), record); errRegister != nil {
+		t.Fatalf("Register() error = %v", errRegister)
+	}
+	h := NewHandlerWithoutConfigFilePath(&config.Config{}, manager)
+	patch := func(value string) *httptest.ResponseRecorder {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		ctx, _ := gin.CreateTestContext(rec)
+		body := `{"name":"auth.json","model_priority":` + value + `}`
+		ctx.Request = httptest.NewRequest(http.MethodPatch, "/v0/management/auth-files/fields", strings.NewReader(body))
+		ctx.Request.Header.Set("Content-Type", "application/json")
+		h.PatchAuthFileFields(ctx)
+		return rec
+	}
+	rules := func() (string, bool) {
+		updated, _ := manager.GetByID("auth.json")
+		value, ok := updated.Attributes[coreauth.AttributeModelPriority]
+		return value, ok
+	}
+
+	if rec := patch(`{"claude-opus-*":0,"claude-fable-5-2":10}`); rec.Code != http.StatusOK {
+		t.Fatalf("update status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+	if got, _ := rules(); got != "claude-fable-5-2=10,claude-opus-*=0" {
+		t.Fatalf("runtime model_priority = %q after update", got)
+	}
+	for _, invalid := range []string{`{"claude-opus-*":1.5}`, `{"Claude-Opus-*":1,"claude-opus-*":2}`, `"claude-*=1"`} {
+		if rec := patch(invalid); rec.Code != http.StatusBadRequest {
+			t.Fatalf("model_priority %s status = %d, want 400; body=%s", invalid, rec.Code, rec.Body.String())
+		}
+	}
+	if got, _ := rules(); got != "claude-fable-5-2=10,claude-opus-*=0" {
+		t.Fatalf("rejected patches changed runtime model_priority to %q", got)
+	}
+	if rec := patch("null"); rec.Code != http.StatusOK {
+		t.Fatalf("reset status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+	if got, ok := rules(); ok {
+		t.Fatalf("runtime model_priority %q remains after reset", got)
+	}
+	if updated, _ := manager.GetByID("auth.json"); updated.Metadata[coreauth.AttributeModelPriority] != nil {
+		t.Fatalf("metadata model_priority %v remains after reset", updated.Metadata[coreauth.AttributeModelPriority])
+	}
+}
+
 func TestPatchAuthFileFields_RequestRetryRoundTrip(t *testing.T) {
 	t.Setenv("MANAGEMENT_PASSWORD", "")
 

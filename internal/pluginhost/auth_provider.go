@@ -1169,6 +1169,15 @@ func preserveFileAuthPriority(data *pluginapi.AuthData, auth *coreauth.Auth) {
 			data.Attributes[key] = value
 		}
 	}
+	if rules, ok := auth.Attributes[coreauth.AttributeModelPriority]; ok {
+		data.Attributes[coreauth.AttributeModelPriority] = rules
+		if raw, okMetadata := auth.Metadata[coreauth.AttributeModelPriority]; okMetadata {
+			if data.Metadata == nil {
+				data.Metadata = make(map[string]any)
+			}
+			data.Metadata[coreauth.AttributeModelPriority] = raw
+		}
+	}
 	if auth.Attributes[coreauth.AttributeFilePriority] != "true" {
 		delete(data.Attributes, coreauth.AttributeFilePriority)
 		return

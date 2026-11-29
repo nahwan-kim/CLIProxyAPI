@@ -209,6 +209,10 @@ routing:
   # An established binding outranks credential priority: once a session is bound, that
   # credential is kept even if a higher-priority credential recovers. Credential priority
   # still decides cold bindings, requests without a session, and post-failover rebinding.
+  # A credential's auth JSON file can override its "priority" per requested model with a
+  # "model_priority" object, e.g. {"priority": 10, "model_priority": {"claude-opus-*": 0}}.
+  # Patterns use the excluded_models wildcard syntax; an exact name beats a wildcard and a
+  # longer wildcard beats a shorter one. Models without a matching rule use "priority".
   session-affinity: false # default: false
   # How long session-to-auth bindings are retained. Default: 1h
   session-affinity-ttl: "1h"

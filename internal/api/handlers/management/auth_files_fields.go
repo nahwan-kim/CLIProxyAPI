@@ -458,6 +458,11 @@ func applyAuthFileFieldsPatch(targetAuth *coreauth.Auth, req map[string]json.Raw
 			// An empty authKind keeps the existing auth_kind attribute unchanged.
 			synthesizer.ApplyAuthExcludedModelsMeta(targetAuth, excluded, "")
 		}
+		if _, touched := touchedRoots[coreauth.AttributeModelPriority]; touched {
+			if errRules := coreauth.ApplyAuthModelPriorityMetadata(targetAuth, targetAuth.Metadata); errRules != nil {
+				return &authFileFieldPatchError{message: errRules.Error()}
+			}
+		}
 	}
 
 	if !changed {

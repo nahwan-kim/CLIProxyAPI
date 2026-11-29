@@ -168,6 +168,10 @@ type Auth struct {
 
 	recentRequests recentRequestRing `json:"-"`
 	indexAssigned  bool              `json:"-"`
+	// routePriority is the auth's priority for the model of the request that cloned it,
+	// set by projectRoutePriority on request-scoped candidates and dropped by Clone.
+	routePriority    int  `json:"-"`
+	hasRoutePriority bool `json:"-"`
 	// fileSnapshotPath and fileSnapshotDigest bind an unversioned file-synthesized
 	// Auth snapshot to the source file path and SHA-256 byte digest it observed.
 	// Cleared when committed to a Manager so runtime clones are not treated as
@@ -552,6 +556,7 @@ func (a *Auth) Clone() *Auth {
 		}
 	}
 	copyAuth.Runtime = a.Runtime
+	copyAuth.routePriority, copyAuth.hasRoutePriority = 0, false
 	return &copyAuth
 }
 
