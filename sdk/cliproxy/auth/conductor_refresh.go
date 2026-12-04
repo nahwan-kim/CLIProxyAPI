@@ -1875,6 +1875,11 @@ func (m *Manager) EnsureLazyAntigravityCatalog(ctx context.Context, model string
 	if !m.lazyAntigravityCatalogEnabled() {
 		return
 	}
+	// Discovery refreshes and probes Antigravity credentials, and a handler may call it before
+	// the request-time provider restriction, so a client API key that may not use them stops here.
+	if errAccess := m.checkProviderAccess(ctx, "antigravity"); errAccess != nil {
+		return
+	}
 	m.mu.RLock()
 	f := m.lazyAntigravityCatalog
 	m.mu.RUnlock()

@@ -229,6 +229,27 @@ func TestProviderAllowedAPIKeysMatchesProviderSpellings(t *testing.T) {
 	}
 }
 
+func TestProviderAllowedAPIKeysGuardsLazyAntigravityCatalogDiscovery(t *testing.T) {
+	// Discovery uses Antigravity credentials before any provider list is restricted, so only a
+	// client key that may use Antigravity starts it.
+	manager := NewManager(nil, nil, NoopHook{})
+	cfg := &internalconfig.Config{ProviderAllowedAPIKeys: map[string][]string{"antigravity": {"owner-key"}}}
+	cfg.Antigravity.RefreshMode = "lazy"
+	manager.SetConfig(cfg)
+	var discovered []string
+	manager.SetLazyAntigravityCatalogResolver(func(_ context.Context, model string) {
+		discovered = append(discovered, model)
+	})
+
+	manager.EnsureLazyAntigravityCatalog(coreusage.WithAPIKey(t.Context(), "guest-key"), "guest-model")
+	manager.EnsureLazyAntigravityCatalog(t.Context(), "keyless-model")
+	manager.EnsureLazyAntigravityCatalog(coreusage.WithAPIKey(t.Context(), "owner-key"), "owner-model")
+
+	if len(discovered) != 1 || discovered[0] != "owner-model" {
+		t.Fatalf("discovery ran for %v, want only [owner-model]", discovered)
+	}
+}
+
 func TestProviderAllowedAPIKeysGuardsDirectCredentialSelection(t *testing.T) {
 	fixture := newProviderAccessFixture(t, map[string][]string{"claude": {"owner-key"}}, "claude")
 	guest := coreusage.WithAPIKey(context.Background(), "guest-key")
