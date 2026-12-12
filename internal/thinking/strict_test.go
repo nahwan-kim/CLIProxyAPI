@@ -43,6 +43,23 @@ func TestEnforceStrictLevelsChatCompletionsAndUnknownModel(t *testing.T) {
 	}
 }
 
+func TestApplyThinkingStrictAllowsCodexPersistentMode(t *testing.T) {
+	persistent := &registry.ModelInfo{ID: "gpt-test", Thinking: &registry.ThinkingSupport{Levels: []string{"low", "medium", "high", "xhigh", "max"}, Modes: []string{"ultra", "persistent"}}}
+	noModes := &registry.ModelInfo{ID: "gpt-test", Thinking: &registry.ThinkingSupport{Levels: []string{"low", "medium", "high", "xhigh", "max"}}}
+	body := []byte(`{"model":"gpt-test","reasoning":{"effort":"disabled"}}`)
+	defer SetStrictLevels(false)
+	SetStrictLevels(true)
+	if _, err := ApplyThinkingWithModelInfo(body, body, "gpt-test", "openai-response", "codex", "codex", persistent); err != nil {
+		t.Fatalf("Persistent mode on a persistent-capable Codex model must pass, got %v", err)
+	}
+	if _, err := ApplyThinkingWithModelInfo(body, body, "gpt-test", "openai-response", "codex", "codex", noModes); err == nil {
+		t.Fatal("disabled must be rejected for a model without the persistent mode")
+	}
+	if err := enforceStrictLevels(body, persistent, "gpt-test", "openai-response", "xai", SuffixResult{}, extractCodexUsageConfig(body)); err == nil {
+		t.Fatal("disabled must be rejected outside the Codex provider")
+	}
+}
+
 func TestApplyThinkingStrictFlag(t *testing.T) {
 	body := []byte(`{"model":"grok-test","reasoning":{"effort":"max"}}`)
 	defer SetStrictLevels(false)

@@ -47,6 +47,10 @@ func enforceStrictLevels(request []byte, modelInfo *registry.ModelInfo, baseMode
 		if level == "" || level == string(LevelAuto) || level == string(LevelNone) {
 			continue
 		}
+		// Codex sends Persistent mode as "disabled"; ValidateConfig accepts it the same way.
+		if level == "disabled" && !suffix.HasSuffix && isResponsesFormat(fromFormat) && providerFormat == "codex" && HasLevel(modelInfo.Thinking.Modes, "persistent") {
+			continue
+		}
 		if !isLevelSupported(level, modelInfo.Thinking.Levels) {
 			model := modelInfo.ID
 			if model == "" {
