@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	proxyconfig "github.com/router-for-me/CLIProxyAPI/v8/internal/config"
@@ -166,4 +167,41 @@ type zeroReader struct{}
 func (zeroReader) Read(p []byte) (int, error) {
 	clear(p)
 	return len(p), nil
+}
+
+func TestFishAudioProxyHonorsExampleAPIKeySafeMode(t *testing.T) {
+	var upstreamHits atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		upstreamHits.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer upstream.Close()
+
+	server := newTestServerWithOptions(t, WithExampleAPIKeySafeMode())
+	cfg := *server.cfg
+	cfg.FishAudio = proxyconfig.FishAudioConfig{APIKey: "fish-key", BaseURL: upstream.URL}
+	cfg.APIKeys = []string{"your-api-key-1"}
+	server.UpdateClients(&cfg)
+
+	post := func(key string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/fish/v1/tts", strings.NewReader(`{"text":"hi"}`))
+		req.Header.Set("Authorization", "Bearer "+key)
+		recorder := httptest.NewRecorder()
+		server.engine.ServeHTTP(recorder, req)
+		return recorder
+	}
+
+	rr := post("your-api-key-1")
+	if rr.Code != http.StatusForbidden || !strings.Contains(rr.Body.String(), "unsafe_example_api_key") {
+		t.Fatalf("safe mode status = %d, body = %s; want 403 unsafe_example_api_key", rr.Code, rr.Body.String())
+	}
+	if hits := upstreamHits.Load(); hits != 0 {
+		t.Fatalf("upstream hits = %d, want 0 while safe mode is active", hits)
+	}
+
+	cfg.APIKeys = []string{"real-key"}
+	server.UpdateClients(&cfg)
+	if rr := post("real-key"); rr.Code != http.StatusOK || upstreamHits.Load() != 1 {
+		t.Fatalf("normal key status = %d, upstream hits = %d; want 200 and 1", rr.Code, upstreamHits.Load())
+	}
 }

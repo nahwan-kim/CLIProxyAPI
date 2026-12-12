@@ -345,3 +345,84 @@ func TestDecodeWithFFmpegDecodesRecordingsOnly(t *testing.T) {
 		t.Fatal("a playlist upload was decoded; only recordings may be")
 	}
 }
+
+func TestHandleAudioTranscriptionRejectsFileOverLimitWith413(t *testing.T) {
+	upstream := newFakeTranscriptionUpstream(t)
+	router := newTranscriptionRouter(t, upstream.server.URL, make([]byte, transcriptionMinSpeechBytes))
+	post := func(fileBytes int) *httptest.ResponseRecorder {
+		var body bytes.Buffer
+		form := multipart.NewWriter(&body)
+		file, _ := form.CreateFormFile("file", "audio.webm")
+		_, _ = file.Write(make([]byte, fileBytes))
+		_ = form.Close()
+		return postTranscription(router, &body, form.FormDataContentType())
+	}
+
+	// Inside the body cap (25 MiB + 1 MiB form slack) but over the 25 MiB file limit.
+	recorder := post(maxTranscriptionAudioBytes + 1)
+	if recorder.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("status = %d, want 413; body = %s", recorder.Code, recorder.Body.String())
+	}
+	var payload struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if errDecode := json.Unmarshal(recorder.Body.Bytes(), &payload); errDecode != nil || payload.Error.Code != "invalid_transcription_request" {
+		t.Fatalf("body = %s, err = %v; want the structured invalid_transcription_request error", recorder.Body.String(), errDecode)
+	}
+}
+
+func TestHandleAudioTranscriptionAuthSelectionFailureUsesErrorObject(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	handler := NewHandler(auth.NewManager(nil, nil, nil), nil)
+	router := gin.New()
+	router.POST("/v1/audio/transcriptions", handler.HandleAudioTranscription)
+	previous := decodeTranscriptionAudio
+	decodeTranscriptionAudio = func(context.Context, []byte) ([]byte, error) {
+		return make([]byte, transcriptionMinSpeechBytes), nil
+	}
+	t.Cleanup(func() { decodeTranscriptionAudio = previous })
+	body, contentType := transcriptionForm(t, nil)
+
+	recorder := postTranscription(router, body, contentType)
+
+	if recorder.Code < http.StatusBadRequest {
+		t.Fatalf("status = %d, want an auth selection failure; body = %s", recorder.Code, recorder.Body.String())
+	}
+	var payload struct {
+		Error struct {
+			Message string `json:"message"`
+			Type    string `json:"type"`
+			Code    string `json:"code"`
+		} `json:"error"`
+	}
+	if errDecode := json.Unmarshal(recorder.Body.Bytes(), &payload); errDecode != nil {
+		t.Fatalf("body %s is not an OpenAI error object: %v", recorder.Body.String(), errDecode)
+	}
+	if payload.Error.Message == "" || payload.Error.Type == "" || payload.Error.Code == "" {
+		t.Fatalf("body = %s, want message, type and code", recorder.Body.String())
+	}
+}
+
+func TestWriteLiveErrorShapeByRoute(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for path, wantObject := range map[string]bool{
+		"/v1/audio/transcriptions": true,
+		"/v1/realtime/calls":       true,
+		"/v1/other":                false,
+	} {
+		recorder := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(recorder)
+		c.Request = httptest.NewRequest(http.MethodPost, path, nil)
+		writeLiveError(c, http.StatusForbidden, "denied")
+		var payload map[string]json.RawMessage
+		if errDecode := json.Unmarshal(recorder.Body.Bytes(), &payload); errDecode != nil {
+			t.Fatalf("%s: %v", path, errDecode)
+		}
+		isObject := bytes.HasPrefix(bytes.TrimSpace(payload["error"]), []byte("{"))
+		if isObject != wantObject {
+			t.Fatalf("%s: body = %s, structured error = %v, want %v", path, recorder.Body.String(), isObject, wantObject)
+		}
+	}
+}

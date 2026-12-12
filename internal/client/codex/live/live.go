@@ -845,18 +845,28 @@ func writeResponseHeaders(destination, source http.Header) {
 }
 
 func writeLiveError(c *gin.Context, status int, message string) {
-	if c != nil && c.Request != nil && c.Request.URL != nil && strings.HasPrefix(c.Request.URL.Path, "/v1/realtime") {
-		errorType := "api_error"
-		if status >= http.StatusBadRequest && status < http.StatusInternalServerError {
-			errorType = "invalid_request_error"
-		}
-		if status == http.StatusUnauthorized {
-			errorType = "authentication_error"
-		}
-		writeRealtimeError(c, status, message, errorType, "realtime_request_failed")
+	path := ""
+	if c != nil && c.Request != nil && c.Request.URL != nil {
+		path = c.Request.URL.Path
+	}
+	code := ""
+	switch {
+	case strings.HasPrefix(path, "/v1/realtime"):
+		code = "realtime_request_failed"
+	case path == "/v1/audio/transcriptions":
+		code = "transcription_request_failed"
+	default:
+		c.JSON(status, gin.H{"error": message})
 		return
 	}
-	c.JSON(status, gin.H{"error": message})
+	errorType := "api_error"
+	if status >= http.StatusBadRequest && status < http.StatusInternalServerError {
+		errorType = "invalid_request_error"
+	}
+	if status == http.StatusUnauthorized {
+		errorType = "authentication_error"
+	}
+	writeRealtimeError(c, status, message, errorType, code)
 }
 
 func writeSelectionError(c *gin.Context, err error) {

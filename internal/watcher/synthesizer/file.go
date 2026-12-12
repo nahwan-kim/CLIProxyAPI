@@ -221,7 +221,9 @@ func synthesizeFileAuths(ctx *SynthesisContext, fullPath string, data []byte) ([
 					return nil, true, fmt.Errorf("invalid plugin auth weight in %s: %w", defaultFileName, errWeight)
 				}
 				coreauth.ApplyAuthPriorityMetadata(auth, metadata)
-				if _, inherited := auth.Attributes[coreauth.AttributeFilePriority]; inherited {
+				_, inherited := auth.Attributes[coreauth.AttributeFilePriority]
+				_, hasModelPriority := auth.Attributes[coreauth.AttributeModelPriority]
+				if inherited || hasModelPriority {
 					if setter, ok := auth.Storage.(interface{ SetMetadata(map[string]any) }); ok {
 						setter.SetMetadata(auth.Metadata)
 					}

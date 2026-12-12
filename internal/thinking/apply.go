@@ -300,10 +300,11 @@ func applyThinkingDocCore(doc *ojson.Doc, docValid bool, sourceBody []byte, mode
 	}
 	if StrictLevelsEnabled() {
 		request := sourceBody
-		if len(request) == 0 && docValid {
+		requestIsTarget := (len(request) == 0 || updatesChanged) && docValid
+		if requestIsTarget {
 			request = doc.Bytes()
 		}
-		if err := enforceStrictLevels(request, modelInfo, baseModel, fromFormat, providerFormat, suffixResult, sourceConfig); err != nil {
+		if err := enforceStrictLevels(request, modelInfo, baseModel, model, fromFormat, providerFormat, requestIsTarget, suffixResult, sourceConfig); err != nil {
 			return modified, err
 		}
 	}
@@ -612,6 +613,7 @@ func extractSourceThinkingConfig(body []byte, provider string) ThinkingConfig {
 }
 
 func parseSuffixToConfig(rawSuffix, provider, model string) ThinkingConfig {
+	rawSuffix = strings.TrimSpace(rawSuffix)
 	// 1. Try special values first (none, auto, -1)
 	if mode, ok := ParseSpecialSuffix(rawSuffix); ok {
 		switch mode {

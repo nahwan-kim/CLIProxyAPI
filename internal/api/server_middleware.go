@@ -420,6 +420,8 @@ func isExampleAPIKeySafeModeProxyPath(path string) bool {
 		return true
 	case path == "/backend-api/codex" || strings.HasPrefix(path, "/backend-api/codex/"):
 		return true
+	case path == "/fish/v1" || strings.HasPrefix(path, "/fish/v1/"):
+		return true
 	case path == "/muse-code" || strings.HasPrefix(path, "/muse-code/"):
 		return true
 	default:

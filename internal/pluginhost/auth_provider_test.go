@@ -1460,3 +1460,51 @@ func TestParseAuthRespectsExplicitZeroFieldsWhenHostAuthDirProvided(t *testing.T
 		t.Fatalf("Host.ExcludedModels = %#v, want empty", captured.ExcludedModels)
 	}
 }
+
+func TestPluginTokenStorageRemovesDeletedModelPriority(t *testing.T) {
+	storage := &pluginTokenStorage{
+		provider: "plugin-provider",
+		rawJSON:  []byte(`{"type":"plugin-provider","model_priority":{"gpt-*":5},"priority":2,"access_token":"old"}`),
+		meta:     map[string]any{"model_priority": map[string]any{"gpt-*": float64(5)}, "access_token": "old"},
+	}
+	// Clearing model_priority must not resurrect it from rawJSON; priority, which was
+	// never part of meta, is untouched.
+	storage.SetMetadata(map[string]any{"access_token": "new"})
+	path := filepath.Join(t.TempDir(), "auth.json")
+	if errSave := storage.SaveTokenToFile(path); errSave != nil {
+		t.Fatalf("SaveTokenToFile() error = %v", errSave)
+	}
+	data, errRead := os.ReadFile(path)
+	if errRead != nil {
+		t.Fatalf("read saved file: %v", errRead)
+	}
+	var saved map[string]any
+	if errUnmarshal := json.Unmarshal(data, &saved); errUnmarshal != nil {
+		t.Fatalf("decode saved file: %v", errUnmarshal)
+	}
+	if _, exists := saved["model_priority"]; exists {
+		t.Fatalf("cleared model_priority reappeared on disk: %#v", saved)
+	}
+	if saved["priority"] != float64(2) || saved["access_token"] != "new" {
+		t.Fatalf("unrelated fields changed: %#v", saved)
+	}
+}
+
+func TestPluginAuthDataToCoreAuthStorageMetadataIsIndependent(t *testing.T) {
+	auth := pluginAuthDataToCoreAuth(pluginapi.AuthData{
+		Provider:    "plugin-provider",
+		StorageJSON: []byte(`{"type":"plugin-provider","model_priority":{"gpt-*":5},"access_token":"old"}`),
+		Metadata:    map[string]any{"model_priority": map[string]any{"gpt-*": float64(5)}, "access_token": "old"},
+	}, "", "auth.json", "")
+	// Clearing in place on auth.Metadata must not hide the removal from the storage.
+	delete(auth.Metadata, "model_priority")
+	setter := auth.Storage.(interface{ SetMetadata(map[string]any) })
+	setter.SetMetadata(auth.Metadata)
+	var saved map[string]any
+	if errUnmarshal := json.Unmarshal(auth.Storage.(*pluginTokenStorage).RawJSON(), &saved); errUnmarshal != nil {
+		t.Fatalf("decode storage JSON: %v", errUnmarshal)
+	}
+	if _, exists := saved["model_priority"]; exists {
+		t.Fatalf("cleared model_priority reappeared: %#v", saved)
+	}
+}

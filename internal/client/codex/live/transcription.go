@@ -161,7 +161,7 @@ func parseTranscriptionRequest(c *gin.Context) (transcriptionRequest, error) {
 		return transcriptionRequest{}, transcriptionRequestError{"Missing audio file"}
 	}
 	if header.Size > maxTranscriptionAudioBytes {
-		return transcriptionRequest{}, transcriptionRequestError{fmt.Sprintf("Audio file exceeds %d bytes", maxTranscriptionAudioBytes)}
+		return transcriptionRequest{}, fmt.Errorf("audio file exceeds %d bytes: %w", maxTranscriptionAudioBytes, &http.MaxBytesError{Limit: maxTranscriptionAudioBytes})
 	}
 	file, errOpen := header.Open()
 	if errOpen != nil {

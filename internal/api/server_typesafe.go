@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -49,6 +50,11 @@ func (s *Server) typeSafeSystemOne(c *gin.Context) {
 
 	resp, errDo := helps.NewProxyAwareHTTPClient(ctx, cfg, nil, 0).Do(upstreamReq)
 	if errDo != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(errDo, &tooLarge) {
+			c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": "request body is too large"})
+			return
+		}
 		log.WithError(errDo).Warn("typesafe: upstream request failed")
 		c.JSON(http.StatusBadGateway, gin.H{"error": "TypeSafe upstream request failed"})
 		return

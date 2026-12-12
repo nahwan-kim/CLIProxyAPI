@@ -358,3 +358,25 @@ func TestProviderAllowedAPIKeysGuardsHomeCredentialSchedulingKey(t *testing.T) {
 		})
 	}
 }
+
+func TestHasAlternativeTargetForModelHonorsProviderAllowedAPIKeys(t *testing.T) {
+	// codex is open; claude serves the same model but is restricted to the owner key.
+	fixture := newProviderAccessFixture(t, map[string][]string{"claude": {"owner-key"}}, "claude", "codex")
+	providers := []string{"claude", "codex"}
+	excluded := fixture.authIDs["codex"]
+	for _, tc := range []struct {
+		name string
+		ctx  context.Context
+		want bool
+	}{
+		{name: "owner key sees restricted provider as alternative", ctx: coreusage.WithAPIKey(context.Background(), "owner-key"), want: true},
+		{name: "guest key does not", ctx: coreusage.WithAPIKey(context.Background(), "guest-key"), want: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := fixture.manager.HasAlternativeTargetForModel(tc.ctx, providers, fixture.model, cliproxyexecutor.Options{}, excluded)
+			if got != tc.want {
+				t.Fatalf("HasAlternativeTargetForModel() = %t, want %t", got, tc.want)
+			}
+		})
+	}
+}

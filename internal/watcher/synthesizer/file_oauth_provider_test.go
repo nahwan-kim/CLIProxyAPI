@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/config"
 	coreauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
 )
@@ -85,4 +86,34 @@ func (s *oauthProviderMetadataStorage) SetMetadata(metadata map[string]any) {
 
 func (s *oauthProviderMetadataStorage) SaveTokenToFile(string) error {
 	return nil
+}
+
+func TestSynthesizeAuthFilePluginModelPriorityOnlySyncsStorageMetadata(t *testing.T) {
+	for _, testCase := range []struct {
+		name string
+		raw  string
+		want bool
+	}{
+		{name: "model priority only", raw: `{"type":"plugin","model_priority":{"gpt-*":5}}`, want: true},
+		{name: "no priority", raw: `{"type":"plugin"}`, want: false},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			storage := &oauthProviderMetadataStorage{}
+			fullPath := filepath.Join(t.TempDir(), "plugin.json")
+			ctx := &SynthesisContext{
+				Config:  &config.Config{},
+				AuthDir: filepath.Dir(fullPath),
+				PluginAuthParser: multiAuthParserFunc(func(context.Context, pluginapi.AuthParseRequest) ([]*coreauth.Auth, bool, error) {
+					return []*coreauth.Auth{{ID: "a", Provider: "plugin", Storage: storage, Metadata: map[string]any{}}}, true, nil
+				}),
+			}
+			if _, errSynthesize := SynthesizeAuthFile(ctx, fullPath, []byte(testCase.raw)); errSynthesize != nil {
+				t.Fatalf("SynthesizeAuthFile() error = %v", errSynthesize)
+			}
+			_, has := storage.metadata["model_priority"]
+			if has != testCase.want {
+				t.Fatalf("storage metadata model_priority present = %t, want %t (%#v)", has, testCase.want, storage.metadata)
+			}
+		})
+	}
 }

@@ -1215,14 +1215,23 @@ func (s *pluginTokenStorage) SetMetadata(meta map[string]any) {
 	if s == nil {
 		return
 	}
-	if _, hadPriority := s.meta["priority"]; hadPriority {
-		if _, hasPriority := meta["priority"]; !hasPriority {
-			var raw map[string]any
-			if errUnmarshal := json.Unmarshal(s.rawJSON, &raw); errUnmarshal == nil {
-				delete(raw, "priority")
-				if cleaned, errMarshal := json.Marshal(raw); errMarshal == nil {
-					s.rawJSON = cleaned
-				}
+	var removed []string
+	for _, key := range []string{"priority", coreauth.AttributeModelPriority} {
+		if _, had := s.meta[key]; !had {
+			continue
+		}
+		if _, has := meta[key]; !has {
+			removed = append(removed, key)
+		}
+	}
+	if len(removed) > 0 {
+		var raw map[string]any
+		if errUnmarshal := json.Unmarshal(s.rawJSON, &raw); errUnmarshal == nil {
+			for _, key := range removed {
+				delete(raw, key)
+			}
+			if cleaned, errMarshal := json.Marshal(raw); errMarshal == nil {
+				s.rawJSON = cleaned
 			}
 		}
 	}
@@ -1394,7 +1403,7 @@ func pluginAuthDataToCoreAuth(data pluginapi.AuthData, path, fileName string, au
 		ProxyURL:         strings.TrimSpace(data.ProxyURL),
 		Disabled:         data.Disabled,
 		Status:           status,
-		Storage:          &pluginTokenStorage{provider: provider, rawJSON: bytes.Clone(data.StorageJSON), meta: metadata},
+		Storage:          &pluginTokenStorage{provider: provider, rawJSON: bytes.Clone(data.StorageJSON), meta: cloneAnyMap(metadata)},
 		Metadata:         metadata,
 		Attributes:       attributes,
 		CreatedAt:        now,

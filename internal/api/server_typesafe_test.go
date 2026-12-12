@@ -102,3 +102,33 @@ func TestTypeSafeSystemOneDisabledWithoutKey(t *testing.T) {
 		t.Fatalf("status = %d, want 404 when TypeSafe is not configured", recorder.Code)
 	}
 }
+
+func TestTypeSafeSystemOneOversizedChunkedBodyReturns413(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer upstream.Close()
+
+	server := newTestServerWithConfig(t, &proxyconfig.Config{
+		SDKConfig: sdkconfig.SDKConfig{APIKeys: []string{"test-key"}, MaxRequestBodyBytes: 64},
+		TypeSafe:  proxyconfig.TypeSafeConfig{APIKey: "ts-key", BaseURL: upstream.URL},
+	})
+
+	send := func(body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/v1/systemone", io.NopCloser(strings.NewReader(body)))
+		req.ContentLength = -1
+		req.Header.Set("Authorization", "Bearer test-key")
+		req.Header.Set("Content-Type", "application/json")
+		recorder := httptest.NewRecorder()
+		server.engine.ServeHTTP(recorder, req)
+		return recorder
+	}
+
+	if rr := send(strings.Repeat("a", 1024)); rr.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversized chunked status = %d, want 413; body=%s", rr.Code, rr.Body.String())
+	}
+	if rr := send(`{"ok":true}`); rr.Code != http.StatusOK {
+		t.Fatalf("small chunked status = %d, want 200; body=%s", rr.Code, rr.Body.String())
+	}
+}

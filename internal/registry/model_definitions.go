@@ -49,7 +49,13 @@ type staticModelsJSON struct {
 
 // GetClaudeModels returns the standard Claude model definitions.
 func GetClaudeModels() []*ModelInfo {
-	return upsertModelInfos(cloneModelInfos(getModels().Claude), claudeBuiltinMythos52ModelInfo())
+	return WithClaudeBuiltins(cloneModelInfos(getModels().Claude))
+}
+
+// WithClaudeBuiltins injects hard-coded Claude model definitions that the remote
+// catalog does not list.
+func WithClaudeBuiltins(models []*ModelInfo) []*ModelInfo {
+	return upsertModelInfos(models, claudeBuiltinMythos52ModelInfo())
 }
 
 // claudeBuiltinMythos52ModelInfo defines Claude Mythos 5.2, which the remote
@@ -606,7 +612,7 @@ func staticModelDefinitionsByChannel(channel string) []*ModelInfo {
 	}
 	switch channel {
 	case "claude":
-		return data.Claude
+		return WithClaudeBuiltins(data.Claude)
 	case "gemini", "gemini-interactions":
 		return data.Gemini
 	case "vertex":
@@ -820,7 +826,7 @@ func lookupStaticModelInfo(modelID string, additionalCatalog []*ModelInfo) *Mode
 		data = &staticModelsJSON{}
 	}
 	for _, models := range [][]*ModelInfo{
-		data.Claude,
+		WithClaudeBuiltins(data.Claude),
 		data.Gemini,
 		data.Vertex,
 		data.AIStudio,

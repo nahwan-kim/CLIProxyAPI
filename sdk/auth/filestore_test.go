@@ -810,3 +810,34 @@ func TestFileTokenStoreLegacyExtensionlessMigrationAndExactDelete(t *testing.T) 
 		}
 	})
 }
+
+func TestFileTokenStoreListSyncsStorageMetadataForModelPriorityOnly(t *testing.T) {
+	for _, testCase := range []struct {
+		name string
+		raw  string
+		want bool
+	}{
+		{name: "model priority only", raw: `{"type":"plugin","model_priority":{"gpt-*":5}}`, want: true},
+		{name: "no priority", raw: `{"type":"plugin"}`, want: false},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			baseDir := t.TempDir()
+			if errWrite := os.WriteFile(filepath.Join(baseDir, "plugin.json"), []byte(testCase.raw), 0o600); errWrite != nil {
+				t.Fatalf("write auth file: %v", errWrite)
+			}
+			storage := &testTokenStorage{}
+			RegisterPluginAuthParser(fileStoreMultiAuthParserFunc(func(context.Context, pluginapi.AuthParseRequest) ([]*cliproxyauth.Auth, bool, error) {
+				return []*cliproxyauth.Auth{{ID: "a", Provider: "plugin", Storage: storage, Metadata: map[string]any{}}}, true, nil
+			}))
+			t.Cleanup(func() { RegisterPluginAuthParser(nil) })
+			store := NewFileTokenStore()
+			store.SetBaseDir(baseDir)
+			if _, errList := store.List(context.Background()); errList != nil {
+				t.Fatalf("List() error = %v", errList)
+			}
+			if _, has := storage.meta["model_priority"]; has != testCase.want {
+				t.Fatalf("storage metadata model_priority present = %t, want %t (%#v)", has, testCase.want, storage.meta)
+			}
+		})
+	}
+}

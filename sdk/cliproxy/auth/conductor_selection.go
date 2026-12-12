@@ -3098,7 +3098,10 @@ func (m *Manager) HasAlternativeTargetForModel(ctx context.Context, providers []
 	if m.HomeEnabled() {
 		return m.hasAlternativeHomeTargetForModel(ctx, model, opts, excludedAuthID)
 	}
-	normalized := m.normalizeProviders(providers)
+	normalized, errRestrict := m.restrictProvidersForClient(ctx, m.normalizeProviders(providers))
+	if errRestrict != nil {
+		return false
+	}
 	providerSet := make(map[string]struct{}, len(normalized))
 	for _, provider := range normalized {
 		p := canonicalSchedulingProvider(provider)

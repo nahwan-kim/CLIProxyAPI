@@ -734,7 +734,7 @@ func IsV8ConfigLayout(root *yaml.Node) bool {
 	}
 	root = expandConfigAliases(root)
 	sections := v8AllowedRoots()
-	for _, shared := range []string{"api-keys", "plugins", "quota-exceeded", "routing", "client"} {
+	for _, shared := range []string{"api-keys", "plugins", "quota-exceeded", "routing", "client", "provider-allowed-api-keys", "strict-thinking-levels", "typesafe", "fish-audio"} {
 		delete(sections, shared)
 	}
 	for i := 0; i < len(root.Content); i += 2 {
