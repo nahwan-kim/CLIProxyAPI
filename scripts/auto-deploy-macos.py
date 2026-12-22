@@ -268,7 +268,7 @@ def notify(event, message):
         (STATE / (event + '.msg')).unlink(missing_ok=True)
         return
     atomic(STATE / (event + '.msg'), message.encode())
-    run(BIN / 'bot-run', '물결', '--id', 'proxy-' + event, '-',
+    run(BIN / 'bot-run', '새별', '--id', 'proxy-' + event, '-',
         data=('나환님께 아래 프록시 배포 결과만 알려줘. 추가 작업은 하지 마.\n' + message).encode())
     atomic(marker, b'ok')
     (STATE / (event + '.msg')).unlink(missing_ok=True)
