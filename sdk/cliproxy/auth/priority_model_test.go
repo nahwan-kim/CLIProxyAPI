@@ -11,6 +11,7 @@ import (
 
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/registry"
 	cliproxyexecutor "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/executor"
+	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
 )
 
 func TestApplyAuthPriorityMetadataModelPriority(t *testing.T) {
@@ -199,5 +200,42 @@ func TestManagerModelPriorityRoutesPerModel(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// Plugins see and are narrowed to the requested model's priorities, not the base ones, both in
+// a full scheduler pick and in a session-binding recommendation.
+func TestPluginSelectionUsesModelPriority(t *testing.T) {
+	preferred := &Auth{ID: "ps-preferred", Provider: "codex", Status: StatusActive, Attributes: map[string]string{
+		"priority": "10", AttributeModelPriority: "ps-shared-*=-1",
+	}}
+	fallback := &Auth{ID: "ps-fallback", Provider: "codex", Status: StatusActive}
+	candidates := []*Auth{preferred, fallback}
+
+	for model, want := range map[string]*Auth{"ps-other": preferred, "ps-shared-model": fallback} {
+		plugin := &fakePluginScheduler{handled: true, resp: pluginapi.SchedulerPickResponse{Handled: true, AuthID: want.ID}}
+		decision, errPick := NewPluginSchedulerPlan(plugin).Pick(t.Context(), PluginSchedulerRequest{Provider: "codex", Model: model, Candidates: candidates})
+		if errPick != nil || decision.Auth != want {
+			t.Fatalf("Pick(%s) = %+v, %v, want %s", model, decision.Auth, errPick, want.ID)
+		}
+		if got := plugin.requests[0].Candidates; len(got) != 1 || got[0].ID != want.ID || got[0].Priority != authPriorityForModel(want, model) {
+			t.Fatalf("Pick(%s) offered %+v, want only %s", model, got, want.ID)
+		}
+	}
+
+	var offered map[string]int
+	advisor := &testBindingAdvisorScheduler{advisorActive: true, advise: func(_ context.Context, req pluginapi.SchedulerPickRequest) (pluginapi.SchedulerPickResponse, bool, error) {
+		offered = map[string]int{}
+		for _, candidate := range req.Candidates {
+			offered[candidate.ID] = candidate.Priority
+		}
+		return pluginapi.SchedulerPickResponse{Handled: true, AuthID: fallback.ID}, true, nil
+	}}
+	advice, errAdvise := AdviseSessionBinding(t.Context(), advisor, SessionBindingRequest{Candidates: candidates, Model: "ps-shared-model"})
+	if errAdvise != nil || advice.Auth != fallback {
+		t.Fatalf("AdviseSessionBinding = %+v, %v", advice.Auth, errAdvise)
+	}
+	if offered[preferred.ID] != -1 || offered[fallback.ID] != 0 {
+		t.Fatalf("advisor saw priorities %v, want preferred -1 and fallback 0", offered)
 	}
 }

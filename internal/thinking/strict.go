@@ -38,7 +38,7 @@ func enforceStrictLevels(request []byte, modelInfo *registry.ModelInfo, baseMode
 	trimmedSuffix := strings.TrimSpace(suffix.RawSuffix)
 	suffixConfig := ThinkingConfig{}
 	if suffix.HasSuffix {
-		suffixConfig = parseSuffixToConfig(trimmedSuffix, providerFormat, baseModel)
+		suffixConfig = parseSuffixToConfigSilent(trimmedSuffix)
 		if !hasThinkingConfig(suffixConfig) && !nativeResponses && !IsUserDefinedModel(modelInfo) && trimmedSuffix != "" && !strings.EqualFold(strings.TrimSpace(modelInfo.ID), strings.TrimSpace(model)) {
 			// Match apply.go's custom-level suffix fallback. A full model ID that
 			// contains parentheses is not treated as a suffix override.
