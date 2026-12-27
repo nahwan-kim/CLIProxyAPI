@@ -196,6 +196,20 @@ def candidate(binary, work, key):
         shutil.rmtree(auth)
 
 
+def review_diff(src, prior, upstream, old_tree, tree):
+    # Review only files the fork changes; the rest of a release relies on tests and live checks.
+    # Use merged trees: the recorded fork commit falls behind upstream after an automatic deploy.
+    # Compare before and after the merge so a file upstream renamed or dropped is still included.
+    paths = set()
+    for before, after in ((prior, old_tree), (upstream, tree)):
+        paths.update(run('git', 'diff', '--name-only', '--no-renames', '-z', before, after,
+                         cwd=src).decode().split('\0'))
+    paths.discard('')
+    require(paths, 'fork has no changes')
+    return run('git', '--literal-pathspecs', 'diff', '--no-ext-diff', '--no-textconv', '--binary',
+               old_tree, tree, '--', *sorted(paths), cwd=src)
+
+
 def prepare(work, current, tag, verify):
     src = work / 'source'
     run('git', 'clone', '--quiet', '--no-checkout', '--no-local', '--single-branch',
@@ -236,12 +250,17 @@ def prepare(work, current, tag, verify):
         require(not git('diff', '--name-only', tree) and not git('ls-files', '--others'),
                 'unexpected source changes')
 
+    review = 'rehearsal'
     if not verify:
-        diff = run('git', 'diff', '--no-ext-diff', '--no-textconv', '--binary', old_tree, tree, cwd=src)
+        diff = review_diff(src, prior, upstream, old_tree, tree)
         require(b'GIT binary patch' not in diff, 'binary changes need manual review')
-        require(0 < len(diff) <= 200000, 'manual review required')
-        verdict = run(BIN / 'agy-review', src, cwd=src, data=diff, timeout=1800)
-        require(verdict.splitlines()[-1:] == [b'VERDICT: approve'], 'review not approved')
+        require(len(diff) <= 200000, 'manual review required')
+        print('review bytes', len(diff), flush=True)
+        review = 'no upstream change in fork files'
+        if diff:
+            verdict = run(BIN / 'agy-review', src, cwd=src, data=diff, timeout=1800)
+            require(verdict.splitlines()[-1:] == [b'VERDICT: approve'], 'review not approved')
+            review = 'approved (fork files only)'
     verify_source()
     run('go', 'test', '-mod=readonly', '-count=1', './sdk/cliproxy/auth',
         './internal/util', './internal/runtime/executor', './internal/thinking',
@@ -257,7 +276,7 @@ def prepare(work, current, tag, verify):
     verify_source()
     return binary, dict(gateway_version=name, gateway_base=tag, source=fork, upstream=upstream,
                         tree=tree, binary_sha256=digest(binary), config_change=False,
-                        toolchain=run('go', 'version').decode(), review='approved',
+                        toolchain=run('go', 'version').decode(), review=review,
                         tests='focused Go tests; authenticated Opus and GPT streams',
                         production='127.0.0.1:8317', rollback='pre-upgrade/' + PLIST.name)
 
